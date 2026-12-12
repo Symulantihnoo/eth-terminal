@@ -55,6 +55,18 @@ def test_kupilem_cele_sprzedalem(monkeypatch):
     assert "h" not in store
 
 
+def test_dolki_toggle(monkeypatch):
+    b, store, out = _bot(monkeypatch)
+    monkeypatch.setattr(botmod, "_write_json", lambda *a, **k: None)
+    b.state = {}
+    b.handle_command("/dolki", "/dolki")
+    assert "wyłączony" in out[-1]
+    b.handle_command("/dolki", "/dolki wl")
+    assert b.state["dip_on"] is True
+    b.handle_command("/dołki", "/dołki wyl")
+    assert b.state["dip_on"] is False
+
+
 def test_cloud_config(monkeypatch):
     monkeypatch.setattr(botmod, "CLOUD", True)
     cfg = botmod.load_bot_cfg()

@@ -27,6 +27,7 @@ from eth import fx as fxm
 from eth import risk as rk
 from eth import paper as pp
 from eth import replay as rp
+from eth.dip import RULES as dip_rules
 from eth import simple as sp
 
 st.set_page_config(page_title="ETH Intelligence Terminal", page_icon="📟", layout="wide")
@@ -1253,6 +1254,13 @@ with tab_dog:
                                       text=["▲ wejście"] * len(e2), textposition="bottom center",
                                       marker=dict(symbol="triangle-up", size=16, color=GREEN,
                                                   line=dict(color="white", width=1))), row=1, col=1)
+        DE = RP.get("dip", {}).get("window", {}).get("entries", pd.DataFrame())
+        if not DE.empty:
+            de2 = DE.dropna(subset=["wejście"])
+            figd.add_trace(go.Scatter(x=de2["sygnał"], y=de2["wejście"], mode="markers+text", name="🎣 łowca dołków",
+                                      text=["🎣"] * len(de2), textposition="top center",
+                                      marker=dict(symbol="triangle-up", size=14, color="#ff9f1c",
+                                                  line=dict(color="white", width=1))), row=1, col=1)
         figd.add_trace(go.Scatter(x=TL.index, y=TL["overall"], mode="lines", name="Ocena okazji %",
                                   line=dict(color="#58a6ff", width=1.4)), row=2, col=1)
         figd.add_hline(y=70, line=dict(color=GREEN, dash="dash"), row=2, col=1,
@@ -1297,6 +1305,55 @@ with tab_dog:
                  + ("<b>lepiej niż trzymanie</b>." if better else "<b>gorzej niż trzymanie</b>.")
                  + f" Pamiętaj: {len(ENT)} wejść w {days_bt} dni to bardzo mała próba – może to być przypadek.",
                  "ok" if better and AST["ret_pct"] > 0 else "warn")
+    if RP is not None and RP.get("dip"):
+        st.markdown("---")
+        st.markdown("### 🎣 Łowca dołków – tryb odważny (ryzykowny)")
+        st.markdown('<div class="intro">Zamiast czekać na odwrócenie trendu, ten tryb próbuje kupić <b>po mocnym spadku, '
+                    'gdy widać pierwsze oznaki odbicia</b>. Reguły ustalone z góry (nie dopasowane do wyników):'
+                    + "".join(f"<br>• {r}" for r in dip_rules) +
+                    '<br>To „łapanie spadającego noża” – cena często spada dalej, dlatego zawsze ze stop lossem.</div>',
+                    unsafe_allow_html=True)
+        DW, DL = RP["dip"]["window"], RP["dip"]["long"]
+        for lab, D, nd in ((f"Ostatnie {days_bt} dni", DW, days_bt), (f"Sprawdzian na {DL['days']} dniach", DL, DL["days"])):
+            st.markdown(f"**{lab}**")
+            a1, a2, a3, a4 = st.columns(4)
+            a1.metric("Sygnały łowcy", f"{len(D['entries'])}×")
+            a2.metric("Konto na niby", f"{D['acc_stats']['ret_pct']:+.2f}%")
+            a3.metric("Transakcje na plus", f"{D['acc_stats']['wins']} z {D['acc_stats']['n']}",
+                      help="Zakończone transakcje. Otwarta na koniec okresu liczona po bieżącej cenie w wyniku konta.")
+            a4.metric("Kup i trzymaj", f"{D['bh_pct']:+.2f}%")
+        if not DL["entries"].empty:
+            with st.expander(f"📍 Wszystkie sygnały łowcy z {DL['days']} dni"):
+                sh = DL["entries"].copy()
+                sh["sygnał"] = sh["sygnał"].dt.strftime("%d.%m %H:%M")
+                st.dataframe(sh.rename(columns={"sygnał": "kiedy (UTC)", "wejście": "cena $", "po_24h_%": "po 24h %",
+                                                "max_wzrost_48h_%": "maks. wzrost 48h %",
+                                                "max_spadek_48h_%": "maks. spadek 48h %", "do_teraz_%": "do teraz %"})
+                             .round(2), width="stretch", hide_index=True)
+                cl_d = DL["account"]["closed"]
+                if cl_d:
+                    st.dataframe(pd.DataFrame([{
+                        "kupno": datetime.fromtimestamp(t["opened"]).strftime("%d.%m %H:%M"),
+                        "sprzedaż": datetime.fromtimestamp(t["closed"]).strftime("%d.%m %H:%M"),
+                        "wynik %": round(t["pnl_pct"], 2), "powód": t["reason"]} for t in cl_d]),
+                        width="stretch", hide_index=True)
+        ls = DL["acc_stats"]
+        good = ls["n"] >= 5 and ls["ret_pct"] > 0 and ls["ret_pct"] > DL["bh_pct"]
+        if good:
+            verdict_d = ("Na historii łowca wypadł na plus i lepiej niż trzymanie. Mała próba – może to być przypadek; "
+                         "możesz włączyć powiadomienia na próbę.", "ok")
+        elif ls["n"] < 5:
+            verdict_d = (f"Za mało zakończonych transakcji ({ls['n']}), żeby uczciwie ocenić ten tryb. Wynik konta "
+                         f"{ls['ret_pct']:+.2f}% (trzymanie {DL['bh_pct']:+.2f}%). Jeśli włączysz powiadomienia – "
+                         "traktuj je jako eksperyment, małymi kwotami.", "warn")
+        else:
+            verdict_d = (f"Na historii łowca <b>tracił</b> ({ls['ret_pct']:+.2f}%, na plus {ls['wins']} z {ls['n']}). "
+                         "Odbicia w tym okresie najczęściej okazywały się chwilowe. Mniejsza strata niż przy trzymaniu "
+                         f"({DL['bh_pct']:+.2f}%) wynika głównie z tego, że konto było przez większość czasu w gotówce.",
+                         "bad")
+        card("📋 Co z tego wynika dla łowcy dołków?", verdict_d[0]
+             + "<br><br>Powiadomienia łowcy w Telegramie są <b>domyślnie wyłączone</b>. Włączysz je komendą "
+               "<b>/dolki wl</b>, wyłączysz <b>/dolki wyl</b>.", verdict_d[1])
     st.markdown('<span class="muted">Jak liczone: ten sam kod oceny co bot, dla każdej zamkniętej godziny, tylko z danych '
                 'znanych w tamtej chwili. Świece 4h i dzienne – tylko zamknięte; model prognoz uczony raz na dobę na '
                 'danych sprzed tej doby (bot na żywo liczy go częściej), więc oceny mogą się nieco różnić od tych, '

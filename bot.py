@@ -28,6 +28,8 @@ sys.path.insert(0, str(ROOT))
 
 from eth import alerts as al  # noqa: E402
 from eth import chat as ch  # noqa: E402
+from eth import dip as dipm  # noqa: E402
+from eth import indicators as ind  # noqa: E402
 from eth import engine as eng  # noqa: E402
 from eth import fx as fxm  # noqa: E402
 from eth import paper as pp  # noqa: E402
@@ -206,6 +208,7 @@ HELP = ("🤖 <b>ETH Bot</b>\n<b>Powiadomienia przychodzą same</b> – nie musi
         "/cele 10000 15000 18000 – Twoje ceny sprzedaży\n/moj – jak stoi Twój zakup\n/sprzedalem – usuń zakup\n\n"
         "Komendy:\n/status – aktualna ocena\n/plan – plan wejścia i wyjścia\n/ryzyko – jak ryzykowne jest teraz kupno\n"
         "/warunki – lista warunków\n/wstecz – kiedy bot by wszedł w ostatnich 10 dniach (symulacja)\n"
+        "/dolki wl | wyl – 🎣 łowca dołków (tryb ryzykowny, domyślnie wyłączony)\n"
         "/nowy – zacznij rozmowę od nowa")
 
 
@@ -396,6 +399,21 @@ class Bot:
         if cmd in ("/kupilem", "/cele", "/sprzedalem", "/moj"):
             self.hold_command(cmd, text or cmd)
             return
+        if cmd in ("/dolki", "/dołki"):
+            arg = (text.split()[1].lower() if len(text.split()) > 1 else "")
+            if arg in ("wl", "wł", "on", "tak", "wlacz", "włącz"):
+                self.state["dip_on"] = True
+                self.tg.send_text("🎣 Łowca dołków <b>włączony</b>. Napiszę, gdy ETH mocno spadnie i pojawią się oznaki "
+                                  "odbicia. To tryb ryzykowny – na historii często się mylił. Wyłączysz: /dolki wyl")
+            elif arg in ("wyl", "wył", "off", "nie", "wylacz", "wyłącz"):
+                self.state["dip_on"] = False
+                self.tg.send_text("🎣 Łowca dołków <b>wyłączony</b>.")
+            else:
+                on = self.state.get("dip_on", False)
+                self.tg.send_text(f"🎣 Łowca dołków jest teraz <b>{'włączony' if on else 'wyłączony'}</b>.\n"
+                                  "/dolki wl – włącz · /dolki wyl – wyłącz\nWyniki na historii: /wstecz")
+            _write_json(STATE_PATH, self.state)
+            return
         if cmd in ("/wstecz", "/piesek"):
             self._typing()
             try:
@@ -461,6 +479,10 @@ class Bot:
             self.notify(text, important=important)
         self.check_hold(s)
         try:
+            self.dip_check(s)
+        except Exception:  # noqa: BLE001 – dodatkowy tryb nie może zatrzymać bota
+            log.exception("łowca dołków")
+        try:
             self.paper_step(s, settings)
         except Exception:  # noqa: BLE001 – symulacja nie może zatrzymać bota
             log.exception("ćwiczenia na niby")
@@ -485,6 +507,18 @@ class Bot:
         _write_json(STATUS_PATH, status)
         log.info("cykl OK: ETH %.2f, %s (%.0f%%), ryzyko %s", s.price, s.asst["code"], s.asst["overall"],
                  s.asst["risk_word"])
+
+    def dip_check(self, s: eng.Snapshot) -> None:
+        """🎣 Łowca dołków – tylko gdy włączony komendą /dolki wl."""
+        if not self.state.get("dip_on") or s.h1 is None or not s.data_ok:
+            return
+        h1 = s.h1[s.h1["closed"]].drop(columns="closed")
+        sig = dipm.live_signal(ind.add_all(h1))
+        if sig is None or self.state.get("dip_last") == str(sig["t"]):
+            return
+        self.state["dip_last"] = str(sig["t"])
+        rate = FX.rate if (FX is not None and FX.ok) else None
+        self.notify(dipm.message(sig, rate), important=True)
 
     def paper_step(self, s: eng.Snapshot, settings: dict) -> None:
         """Ćwiczenia na niby: wirtualne kupno przy sygnale wejścia, sprzedaż wg planu. Bez prawdziwych pieniędzy."""

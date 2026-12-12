@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import data as dt
+from . import dip
 from . import engine as eng
 from . import forecast as fc
 from . import indicators as ind
@@ -116,7 +117,18 @@ def replay(settings: dict, days: int = 10, frames: dict | None = None) -> dict:
                      "missing": [c[1] for c in a["conds"] if not c[0]]})
     tl = pd.DataFrame(rows).set_index("t") if rows else pd.DataFrame()
     return {"timeline": tl, **_outcomes(tl, h1c, settings), "start": start, "end": end + pd.Timedelta(hours=1),
-            "days": days}
+            "days": days, "dip": dip_report(h1c, h1i, dDi, settings, start)}
+
+
+def dip_report(h1c: pd.DataFrame, h1i: pd.DataFrame, dDi: pd.DataFrame, settings: dict,
+               start: pd.Timestamp) -> dict:
+    """🎣 Łowca dołków: ten sam okres co analiza + najdłuższa dostępna historia (ok. 4 miesiące)."""
+    tl = dip.timeline(h1i, dDi, start)
+    long_start = h1i.index[0] + pd.Timedelta(days=8)  # 7 dni na szczyt + zapas na wskaźniki
+    tl_long = dip.timeline(h1i, dDi, long_start)
+    return {"window": {"timeline": tl, **_outcomes(tl, h1c, settings)},
+            "long": {"timeline": tl_long, **_outcomes(tl_long, h1c, settings),
+                     "days": (h1i.index[-1] - long_start).days}}
 
 
 def _outcomes(tl: pd.DataFrame, h1c: pd.DataFrame, settings: dict) -> dict:
@@ -200,6 +212,13 @@ def summary_text(r: dict) -> str:
     if st:
         lines.append(f"\nKonto na niby wg planu bota: <b>{st['ret_pct']:+.2f}%</b> "
                      f"(transakcje zamknięte: {st['n']}) · kup i trzymaj: {r['bh_pct']:+.2f}%")
+    d = r.get("dip")
+    if d:
+        w, lg = d["window"], d["long"]
+        lines.append(f"\n🎣 <b>Łowca dołków</b> (tryb ryzykowny): w tym okresie {len(w['entries'])} sygnałów, konto "
+                     f"{w['acc_stats']['ret_pct']:+.2f}%. Na {lg['days']} dniach: {len(lg['entries'])} sygnałów, "
+                     f"konto {lg['acc_stats']['ret_pct']:+.2f}% (zamknięte {lg['acc_stats']['n']}, na plus "
+                     f"{lg['acc_stats']['wins']}) · kup i trzymaj {lg['bh_pct']:+.2f}%.")
     lines.append("\n<i>Symulacja na danych historycznych – nie realny wynik i nie porada inwestycyjna. "
                  "10 dni to bardzo mało, żeby ocenić strategię.</i>")
     return "\n".join(lines)
