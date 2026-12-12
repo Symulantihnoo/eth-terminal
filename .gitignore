@@ -1,0 +1,9 @@
+# Dane lokalne: token Telegrama, klucz AI, PIN, ustawienia, pozycje, logi, cache – NIGDY do repozytorium
+data/
+.venv/
+__pycache__/
+*.pyc
+*.log
+.pytest_cache/
+.streamlit/secrets.toml
+*.lnk

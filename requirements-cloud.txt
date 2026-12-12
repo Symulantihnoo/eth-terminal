@@ -1,0 +1,6 @@
+# Tylko to, czego potrzebuje bot w chmurze (bez aplikacji okienkowej i wykresów)
+numpy==2.5.5
+pandas==3.1.1
+scikit-learn==1.9.1
+requests==2.34.2
+anthropic==2.12.0
