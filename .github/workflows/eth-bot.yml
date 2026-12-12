@@ -6,7 +6,12 @@ name: ETH Bot (chmura)
 on:
   schedule:
     - cron: "*/5 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Wyślij wiadomość testową na Telegram"
+        type: boolean
+        default: true
 
 concurrency:
   group: eth-bot
@@ -26,6 +31,7 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       ETH_SETTINGS: ${{ secrets.ETH_SETTINGS }}
+      ETH_TEST: ${{ inputs.test }}
     steps:
       - uses: actions/checkout@v4
 

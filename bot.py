@@ -673,6 +673,9 @@ def run_cloud_once() -> None:
         bot.cycle()
     except Exception:  # noqa: BLE001
         log.exception("błąd cyklu")
+    if os.environ.get("ETH_TEST") == "true" and bot.last is not None:  # przycisk „test” w zakładce Actions
+        bot.notify("🧪 <b>Wiadomość testowa z chmury GitHuba</b> – bot działa, komputer nie jest potrzebny.\n\n"
+                   + fmt_status(bot.last, load_settings()))
     bot.poll_commands(wait_s=0)  # komendy po analizie – odpowiedzi na świeżych danych
     bot.state["last_seen"] = time.time()
     _write_json(STATE_PATH, bot.state)
