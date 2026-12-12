@@ -47,6 +47,8 @@ def test_kupilem_cele_sprzedalem(monkeypatch):
     assert h2["buy"] == 7300 and h2["bought_at"] == h["bought_at"]
     b.handle_command("/cele", "/cele 5000")  # cel poniżej ceny zakupu
     assert "co najmniej jeden cel" in out[-1] and store["h"] is h2
+    b.handle_command("/cel", "/cel 12000")  # alias jednego celu
+    assert store["h"]["tp"] == [12000] and store["h"]["mode"] == "long"
     b.handle_command("/kupilem", "/kupilem 1750 usd")
     assert store["h"]["ccy"] == "USD"
     b.handle_command("/sprzedalem", "/sprzedalem")

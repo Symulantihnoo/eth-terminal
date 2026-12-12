@@ -263,7 +263,8 @@ class Bot:
                 continue
             _write_json(STATE_PATH, self.state)  # offset zapisany przed (dłuższą) odpowiedzią
             if text.startswith("/"):
-                self.handle_command(text.split()[0].split("@")[0].lower(), text)
+                for line in [ln.strip() for ln in text.splitlines() if ln.strip().startswith("/")]:
+                    self.handle_command(line.split()[0].split("@")[0].lower(), line)  # kilka komend w 1 wiadomości
             else:
                 self.handle_chat(text)
         _write_json(STATE_PATH, self.state)
@@ -385,6 +386,10 @@ class Bot:
     def handle_command(self, cmd: str, text: str = "") -> None:
         settings = load_settings()
         s = self.last
+        if cmd in ("/cel", "/kupiłem", "/sprzedałem", "/mój"):  # literówki i polskie znaki
+            alias = {"/cel": "/cele", "/kupiłem": "/kupilem", "/sprzedałem": "/sprzedalem", "/mój": "/moj"}[cmd]
+            text = alias + (text or cmd)[len(cmd):]
+            cmd = alias
         if cmd in ("/start", "/pomoc", "/help"):
             self.tg.send_text(HELP)
             return
