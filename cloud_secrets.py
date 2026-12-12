@@ -68,6 +68,17 @@ def main() -> int:
         log("❌ Brak konfiguracji Telegrama na tym komputerze (data/bot_config.json).")
         print("   Najpierw uruchom skrót „ETH Bot - konfiguracja Telegrama”.")
         return 1
+    if subprocess.run([gh, "auth", "status"], cwd=ROOT, capture_output=True).returncode != 0:
+        print("Najpierw połączenie z Twoim kontem GitHub (jednorazowo):")
+        print("  1) Za chwilę pojawi się KOD – skopiuj go (jest też w schowku).")
+        print("  2) Naciśnij Enter – otworzy się strona github.com/login/device w Twojej przeglądarce.")
+        print("  3) Wklej kod -> Continue -> Authorize GitHub CLI. Potem wróć tutaj.\n")
+        r = subprocess.run([gh, "auth", "login", "--hostname", "github.com", "--git-protocol", "https",
+                            "--web", "--scopes", "repo,workflow"], cwd=ROOT)
+        if r.returncode != 0:
+            log("❌ Logowanie do GitHuba nie powiodło się.")
+            return 1
+        log("✅ Połączono z GitHubem.\n")
     log("Wysyłam do ukrytych sekretów repozytorium na GitHubie:")
     for name, val in secrets.items():
         if not val:
