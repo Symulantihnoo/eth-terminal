@@ -205,7 +205,8 @@ HELP = ("🤖 <b>ETH Bot</b>\n<b>Powiadomienia przychodzą same</b> – nie musi
         "Twój zakup (bot powie, kiedy sprzedać):\n/kupilem 7300 – zapisz cenę zakupu 1 ETH (zł; „usd” dla $)\n"
         "/cele 10000 15000 18000 – Twoje ceny sprzedaży\n/moj – jak stoi Twój zakup\n/sprzedalem – usuń zakup\n\n"
         "Komendy:\n/status – aktualna ocena\n/plan – plan wejścia i wyjścia\n/ryzyko – jak ryzykowne jest teraz kupno\n"
-        "/warunki – lista warunków\n/nowy – zacznij rozmowę od nowa")
+        "/warunki – lista warunków\n/wstecz – kiedy bot by wszedł w ostatnich 10 dniach (symulacja)\n"
+        "/nowy – zacznij rozmowę od nowa")
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +390,18 @@ class Bot:
             return
         if cmd in ("/kupilem", "/cele", "/sprzedalem", "/moj"):
             self.hold_command(cmd, text or cmd)
+            return
+        if cmd in ("/wstecz", "/piesek"):
+            self._typing()
+            try:
+                from eth import replay as rp
+                cap = settings.get("capital_usd", settings["capital"])
+                if settings.get("capital_ccy") == "PLN" and FX is not None and FX.ok:
+                    cap = settings["capital"] / FX.rate
+                self.tg.send_text(rp.summary_text(rp.replay({**settings, "capital_usd": cap}, 10)))
+            except Exception as exc:  # noqa: BLE001
+                log.exception("analiza wsteczna")
+                self.tg.send_text(f"⚠ Nie udało się policzyć analizy wstecznej: {exc}")
             return
         if cmd == "/nowy":
             if getattr(self, "ai", None) is not None:

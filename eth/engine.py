@@ -54,11 +54,16 @@ def risk_stats(dD: pd.DataFrame) -> dict:
 
 
 def assistant_eval(price: float, frames: dict, h1_last: pd.Series, levels: dict, trend_scores: dict,
-                   forecasts: dict, risk: rk.RiskAssessment, atr_pctile: float, data_ok: bool) -> dict:
-    """frames: {tf: Fetched}. Zwraca warunki, procenty i werdykt asystenta."""
-    h1 = ind.add_all(frames["1h"].df.drop(columns="closed"))
-    d4 = ind.add_all(frames["4h"].df.drop(columns="closed")) if "4h" in frames else h1
-    dD = ind.add_all(frames["1D"].df.drop(columns="closed"), periods_per_year=365) if "1D" in frames else h1
+                   forecasts: dict, risk: rk.RiskAssessment, atr_pctile: float, data_ok: bool,
+                   pre: Optional[dict] = None) -> dict:
+    """frames: {tf: Fetched}. Zwraca warunki, procenty i werdykt asystenta.
+    pre: opcjonalnie gotowe ramki ze wskaźnikami {"4h": ..., "1D": ...} (analiza wsteczna – szybciej)."""
+    if pre:
+        d4, dD = pre["4h"], pre["1D"]
+    else:
+        h1 = ind.add_all(frames["1h"].df.drop(columns="closed"))
+        d4 = ind.add_all(frames["4h"].df.drop(columns="closed")) if "4h" in frames else h1
+        dD = ind.add_all(frames["1D"].df.drop(columns="closed"), periods_per_year=365) if "1D" in frames else h1
     ema50_4h = float(d4["ema50"].iloc[-1])
     atr_4h = float(d4["atr"].iloc[-1])
     rs = risk_stats(dD)

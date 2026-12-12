@@ -26,6 +26,7 @@ from eth import engine as eng
 from eth import fx as fxm
 from eth import risk as rk
 from eth import paper as pp
+from eth import replay as rp
 from eth import simple as sp
 
 st.set_page_config(page_title="ETH Intelligence Terminal", page_icon="📟", layout="wide")
@@ -534,10 +535,10 @@ st.markdown(
     f'(wyższy = bardziej niekorzystne warunki wg modelu; to nie jest prawdopodobieństwo straty)</span></div>',
     unsafe_allow_html=True)
 
-tabs = st.tabs(["✋ PROSTA: kupiłem – kiedy sprzedać?", "🎮 ĆWICZENIA NA NIBY", "🟢 PODSUMOWANIE",
-                "🤖 ASYSTENT: kupić czy czekać?", "📈 Rynek", "🔮 Prognozy", "⚖️ Ryzyko i scenariusze", "🧮 Kalkulator",
-                "🧪 Weryfikacja i backtest", "🔔 Alerty", "ℹ️ Metodologia"])
-tab_simple, tab_paper, tab_summary, tab_asst, tabs = tabs[0], tabs[1], tabs[2], tabs[3], tabs[4:]
+tabs = st.tabs(["✋ PROSTA: kupiłem – kiedy sprzedać?", "🎮 ĆWICZENIA NA NIBY", "🐕 Nie dla psa dla pana to",
+                "🟢 PODSUMOWANIE", "🤖 ASYSTENT: kupić czy czekać?", "📈 Rynek", "🔮 Prognozy",
+                "⚖️ Ryzyko i scenariusze", "🧮 Kalkulator", "🧪 Weryfikacja i backtest", "🔔 Alerty", "ℹ️ Metodologia"])
+tab_simple, tab_paper, tab_dog, tab_summary, tab_asst, tabs = tabs[0], tabs[1], tabs[2], tabs[3], tabs[4], tabs[5:]
 
 
 # ---------------------------------------------------------------------------
@@ -1203,6 +1204,105 @@ with tab_paper:
                 'co ok. minutę – przy gwałtownym spadku „sprzedaż” wychodzi po gorszej cenie niż stop loss, jak w '
                 'realu. Wyniki symulacji to nie są realne zyski ani straty i nie gwarantują przyszłych wyników.'
                 '</span>', unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# 0e. NIE DLA PSA DLA PANA TO – analiza wsteczna: kiedy bot by wszedł w ostatnich dniach
+# ---------------------------------------------------------------------------
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=6)
+def cached_replay(settings: dict, days: int, hour_key: str) -> dict:  # hour_key: przeliczenie co godzinę
+    return rp.replay(settings, days)
+
+
+with tab_dog:
+    st.markdown('<div class="intro"><b>Co by było, gdyby…</b> Bot cofa się w czasie i godzina po godzinie sprawdza, '
+                'jaką ocenę wystawiłby wtedy – <b>znając tylko dane z tamtej chwili</b>, bez zaglądania w przyszłość. '
+                'Widzisz, <b>kiedy by wszedł</b> (sygnał 🟢), czego brakowało, gdy nie wchodził, i jak skończyłoby się '
+                'wirtualne konto prowadzone według jego planu. To symulacja – nie realny wynik.</div>',
+                unsafe_allow_html=True)
+    days_bt = st.select_slider("Ile dni wstecz", options=[3, 5, 7, 10, 14, 20, 30], value=10, key="dog_days")
+    with st.spinner(f"Przeliczam {days_bt * 24} godzin oceny bota (do ok. 30 s)…"):
+        try:
+            RP = cached_replay({**S, "capital_usd": CAP_USD}, days_bt, datetime.now().strftime("%Y%m%d%H"))
+        except Exception as exc:  # noqa: BLE001
+            RP = None
+            card("⚠ Nie udało się przeliczyć analizy", f"Spróbuj za chwilę. Szczegóły: {exc}", "warn")
+    if RP is not None and not RP["timeline"].empty:
+        TL, ENT, AST = RP["timeline"], RP["entries"], RP["acc_stats"]
+        cnt = TL["code"].value_counts()
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Ile razy bot by wszedł", f"{len(ENT)}×")
+        k2.metric("Konto na niby wg planu bota", f"{AST['ret_pct']:+.2f}%",
+                  help="Wirtualne konto: kupno przy sygnale 🟢, sprzedaż wg planu (stop loss, cele 1–3, stop ochronny), "
+                       "z prowizją i poślizgiem. Na koniec okresu otwarta pozycja liczona po bieżącej cenie.")
+        k3.metric("Gdybyś kupił i trzymał", f"{RP['bh_pct']:+.2f}%",
+                  help="Zmiana ceny ETH od początku okresu do teraz (z jedną prowizją przy kupnie byłoby ciut gorzej).")
+        k4.metric("Godziny 🟢 / 🟡 / 🔴", f"{cnt.get('BUY', 0)} / {cnt.get('WATCH', 0)} / {cnt.get('NO', 0)}")
+
+        # Wykres: cena + kolor oceny + momenty wejścia
+        figd = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3], vertical_spacing=0.04)
+        figd.add_trace(go.Scatter(x=TL.index, y=TL["price"], mode="lines", name="Cena ETH $",
+                                  line=dict(color="#c9d1d9", width=1.6)), row=1, col=1)
+        for code, colr, nm in (("BUY", GREEN, "🟢 kupno"), ("WATCH", YELLOW, "🟡 obserwuj"), ("NO", RED, "🔴 nie wchodź")):
+            m = TL[TL["code"] == code]
+            figd.add_trace(go.Scatter(x=m.index, y=m["price"], mode="markers", name=nm,
+                                      marker=dict(color=colr, size=5)), row=1, col=1)
+        if not ENT.empty:
+            e2 = ENT.dropna(subset=["wejście"])
+            figd.add_trace(go.Scatter(x=e2["sygnał"], y=e2["wejście"], mode="markers+text", name="WEJŚCIE bota",
+                                      text=["▲ wejście"] * len(e2), textposition="bottom center",
+                                      marker=dict(symbol="triangle-up", size=16, color=GREEN,
+                                                  line=dict(color="white", width=1))), row=1, col=1)
+        figd.add_trace(go.Scatter(x=TL.index, y=TL["overall"], mode="lines", name="Ocena okazji %",
+                                  line=dict(color="#58a6ff", width=1.4)), row=2, col=1)
+        figd.add_hline(y=70, line=dict(color=GREEN, dash="dash"), row=2, col=1,
+                       annotation_text="próg wejścia 70%", annotation_position="top left")
+        figd.update_layout(template="plotly_dark", height=520, paper_bgcolor="#050b08", plot_bgcolor="#050b08",
+                           margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=1.08))
+        figd.update_yaxes(title_text="$", row=1, col=1)
+        figd.update_yaxes(title_text="ocena %", range=[0, 100], row=2, col=1)
+        st.plotly_chart(figd, width="stretch")
+
+        if ENT.empty:
+            b = rp.closest(TL)
+            card(f"🐕 Przez {days_bt} dni bot ani razu by nie wszedł",
+                 f"Ocena okazji ani razu nie doszła do progu 70%. <b>Najbliżej było {b['t']:%d.%m %H:%M}</b> "
+                 f"(ocena {b['overall']:.0f}%, cena {usd(b['price'])}).<br>Brakowało wtedy: "
+                 + "".join(f"<br>✘ {m}" for m in b["missing"])
+                 + f"<br><br>W tym czasie ETH zmieniło się o <b>{RP['bh_pct']:+.1f}%</b> – "
+                 + ("bot ochroniłby Cię przed tym spadkiem." if RP["bh_pct"] < 0 else
+                    "tym razem czekanie oznaczało przegapienie wzrostu."), "info")
+        else:
+            st.markdown("#### 📍 Kiedy bot by wszedł i co było potem")
+            show = ENT.copy()
+            show["sygnał"] = show["sygnał"].dt.strftime("%d.%m %H:%M")
+            show = show.rename(columns={"sygnał": "kiedy (UTC)", "wejście": "cena wejścia $", "po_24h_%": "po 24h %",
+                                        "max_wzrost_48h_%": "maks. wzrost w 48h %",
+                                        "max_spadek_48h_%": "maks. spadek w 48h %", "do_teraz_%": "do teraz %"})
+            st.dataframe(show.round(2), width="stretch", hide_index=True)
+            acc = RP["account"]
+            if acc["closed"]:
+                st.markdown("#### 🎮 Transakcje konta na niby (plan bota)")
+                st.dataframe(pd.DataFrame([{
+                    "kupno": datetime.fromtimestamp(t["opened"]).strftime("%d.%m %H:%M"),
+                    "sprzedaż": datetime.fromtimestamp(t["closed"]).strftime("%d.%m %H:%M"),
+                    "cena kupna $": round(t["entry"], 2), "śr. sprzedaż $": round(t["avg_exit"], 2),
+                    "wynik %": round(t["pnl_pct"], 2), "powód": t["reason"]} for t in acc["closed"]]),
+                    width="stretch", hide_index=True)
+            if acc["open"]:
+                st.caption(f"Na koniec okresu jedna transakcja jest wciąż otwarta (kupno po {usd(acc['open']['entry'], 2)}).")
+            better = AST["ret_pct"] > RP["bh_pct"]
+            card("📋 Co z tego wynika?",
+                 f"Wejścia bota dały {AST['ret_pct']:+.2f}% wobec {RP['bh_pct']:+.2f}% przy zwykłym trzymaniu – "
+                 + ("<b>lepiej niż trzymanie</b>." if better else "<b>gorzej niż trzymanie</b>.")
+                 + f" Pamiętaj: {len(ENT)} wejść w {days_bt} dni to bardzo mała próba – może to być przypadek.",
+                 "ok" if better and AST["ret_pct"] > 0 else "warn")
+    st.markdown('<span class="muted">Jak liczone: ten sam kod oceny co bot, dla każdej zamkniętej godziny, tylko z danych '
+                'znanych w tamtej chwili. Świece 4h i dzienne – tylko zamknięte; model prognoz uczony raz na dobę na '
+                'danych sprzed tej doby (bot na żywo liczy go częściej), więc oceny mogą się nieco różnić od tych, '
+                'które bot wysyłał naprawdę. Kupno po otwarciu następnej godziny, sprzedaż na zamknięciach '
+                'godzinowych, z prowizją i poślizgiem. Godziny w UTC. Symulacja – nie realne wyniki i nie porada '
+                'inwestycyjna; przeszłość nie gwarantuje przyszłości.</span>', unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
